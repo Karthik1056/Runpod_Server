@@ -1,0 +1,58 @@
+# app.py
+from flask import Flask, request, jsonify
+import json
+import model_service
+
+app = Flask(__name__)
+app.config["JSONIFY_PRETTYPRINT_REGULAR"] = True
+
+model_service.load_qwen_model()
+
+# ---------------------------------------------------------
+# SIMPLE SAVE ENDPOINT
+# ---------------------------------------------------------
+@app.route("/simplify_and_save", methods=["POST"])
+def simplify_and_save():
+    data = request.get_json()
+
+    if not data or "text" not in data:
+        return {"status": "error", "message": "Missing field 'text'"}, 400
+
+    input_text = data["text"].strip()
+    simplified_lines = model_service.get_simplified_text(input_text)
+
+    output = {
+        "simplified_lines": simplified_lines,
+        "status": "success"
+    }
+
+    with open("saved_output.json", "w", encoding="utf-8") as f:
+        json.dump(output, f, indent=4)
+
+    return jsonify(output), 200
+
+
+# ---------------------------------------------------------
+# GAME MODE (PER LINE)
+# ---------------------------------------------------------
+@app.route("/game_simplify", methods=["POST"])
+def game_simplify():
+    data = request.get_json()
+    if not data or "text" not in data:
+        return {"status": "error", "message": "Missing 'text'"}, 400
+
+    input_text = data["text"].strip()
+    result = model_service.get_game_simplified_response(input_text)
+
+    with open("saved_game_output.json", "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=4)
+
+    return jsonify(result), 200
+
+
+# ---------------------------------------------------------
+# RUN
+# ---------------------------------------------------------
+if __name__ == "__main__":
+    print("[app] Server running at http://127.0.0.1:5000")
+    app.run(host="0.0.0.0", port=5000)
