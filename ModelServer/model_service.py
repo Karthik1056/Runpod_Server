@@ -152,26 +152,26 @@ def _make_blank(sentence: str, keyword: str):
 
 
 
-def get_game_simplified_response(input_text: str):
-    simplified_lines = get_simplified_text(input_text)
-    original_lines = re.split(r'(?<=[.!?])\s+', input_text.strip())
+def _extract_json_from_text(text: str):
+    """
+    Robustly extracts a JSON object from a string, even if it's wrapped 
+    in Markdown code blocks or contains extra text.
+    """
+    # 1. Remove <think> tags if present
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    
+    # 2. Try to find the JSON object using regex (from first { to last })
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        json_str = match.group(0)
+    else:
+        # Fallback: just clean the original text
+        json_str = text
 
-    game_output = []
-
-    for orig, simp in zip(original_lines, simplified_lines):
-        base = simp if simp else orig
-        keywords = _extract_keywords(base)
-
-        game_output.append({
-            "fill_blank": [_make_blank(base, keywords[0])],
-            "keywords": keywords,
-            "simplified": base
-        })
-
-    return {
-        "lines": game_output,
-        "status": "success"
-    }
+    # 3. Clean up any remaining markdown backticks
+    json_str = json_str.replace("```json", "").replace("```", "").strip()
+    
+    return json_str
 
 def generate_fill_blanks_using_model(lesson_text: str):
     """
@@ -179,7 +179,6 @@ def generate_fill_blanks_using_model(lesson_text: str):
     for EACH sentence in the lesson.
     Returns clean JSON.
     """
-
     load_qwen_model()
 
     # Normalize text
@@ -190,26 +189,31 @@ def generate_fill_blanks_using_model(lesson_text: str):
     results = []
     sid = 1
 
+    print(f"[Debug] Total sentences found: {len(sentences)}")
+
     for sentence in sentences:
-        if len(sentence.split()) < 6:
+        # Check word count (adjusted to > 3 to catch short sentences like "I like cats.")
+        if len(sentence.split()) < 4: 
+            print(f"[Debug] Skipping short sentence: {sentence}")
             continue
+
+        print(f"[Debug] Processing Sentence {sid}: {sentence[:30]}...")
 
         messages = [
             {
                 "role": "user",
                 "content": (
-                    "You are creating a fill-in-the-blank game for children.\n\n"
-                    "Given the sentence below:\n"
-                    "- Select ONE important word to hide\n"
-                    "- Replace it with ______\n"
-                    "- Do NOT change meaning\n"
-                    "- Do NOT add new information\n\n"
-                    "Return ONLY valid JSON in this exact format:\n"
+                    "You are a teacher creating a fill-in-the-blank question.\n"
+                    "Task:\n"
+                    "1. Select ONE important word from the sentence to hide.\n"
+                    "2. Replace that word with '______'.\n"
+                    "3. Return the result in STRICT JSON format.\n\n"
+                    f"Sentence: \"{sentence}\"\n\n"
+                    "Output JSON format:\n"
                     "{\n"
-                    '  "blank_sentence": "...",\n'
-                    '  "answer": "..." \n'
-                    "}\n\n"
-                    f"Sentence: {sentence}"
+                    '  "blank_sentence": "The ______ is blue.",\n'
+                    '  "answer": "sky"\n'
+                    "}"
                 )
             }
         ]
@@ -225,8 +229,8 @@ def generate_fill_blanks_using_model(lesson_text: str):
         with torch.no_grad():
             output = model.generate(
                 **inputs,
-                max_new_tokens=80,
-                temperature=0.2,
+                max_new_tokens=100,
+                temperature=0.1,  # Lower temp = more consistent formatting
                 do_sample=False,
                 pad_token_id=tokenizer.eos_token_id
             )
@@ -236,19 +240,30 @@ def generate_fill_blanks_using_model(lesson_text: str):
             skip_special_tokens=True
         )
 
-        decoded = _clean_text(decoded)
+        # --- THE FIX: Extract JSON robustly ---
+        cleaned_json_str = _extract_json_from_text(decoded)
 
         try:
-            parsed = json.loads(decoded)
-            results.append({
-                "sentence_id": sid,
-                "original": sentence,
-                "blank_sentence": parsed["blank_sentence"],
-                "answer": parsed["answer"]
-            })
-            sid += 1
-        except Exception:
-            continue  # skip bad generations safely
+            parsed = json.loads(cleaned_json_str)
+            
+            # Validate keys exist
+            if "blank_sentence" in parsed and "answer" in parsed:
+                results.append({
+                    "sentence_id": sid,
+                    "original": sentence,
+                    "blank_sentence": parsed["blank_sentence"],
+                    "answer": parsed["answer"]
+                })
+                print(f"[Debug] Success Sentence {sid}!")
+                sid += 1
+            else:
+                print(f"[Debug] Failed validation for Sentence {sid}. Keys missing.")
+
+        except json.JSONDecodeError as e:
+            print(f"[Debug] JSON Error on Sentence {sid}: {e}")
+            print(f"[Debug] Raw Output was: {decoded}")
+            print(f"[Debug] Cleaned String was: {cleaned_json_str}")
+            continue 
 
     return {
         "game_type": "fill_in_the_blanks",
