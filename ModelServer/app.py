@@ -57,7 +57,7 @@ def generate_fill_blanks():
     if not data or "text" not in data:
         return {"status": "error", "message": "Missing 'text'"}, 400
 
-    result = model_service.generate_fill_in_the_blanks(data["text"])
+    result = model_service.generate_fill_blanks_using_model(data["text"])
     return jsonify(result), 200
 
 
