@@ -137,48 +137,149 @@ _STOPWORDS = {
     "from","they","their","has","have","he","she","we","you","i"
 }
 
-def _extract_keywords(sentence: str, top_k: int = 2):
-    words = re.findall(r"[A-Za-z']+", sentence)
-    good = []
-    for w in words:
-        if w.lower() not in _STOPWORDS and len(w) > 4:
-            good.append(w)
-        if len(good) >= top_k:
-            break
-    return good if good else ["word"]
+# def _extract_keywords(sentence: str, top_k: int = 2):
+#     words = re.findall(r"[A-Za-z']+", sentence)
+#     good = []
+#     for w in words:
+#         if w.lower() not in _STOPWORDS and len(w) > 4:
+#             good.append(w)
+#         if len(good) >= top_k:
+#             break
+#     return good if good else ["word"]
 
-def _make_blank(sentence: str, keyword: str):
-    return sentence.replace(keyword, "______", 1)
+# def _make_blank(sentence: str, keyword: str):
+#     return sentence.replace(keyword, "______", 1)
 
 
 
-def _extract_json_from_text(text: str):
-    """
-    Robustly extracts a JSON object from a string, even if it's wrapped 
-    in Markdown code blocks or contains extra text.
-    """
-    # 1. Remove <think> tags if present
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+# def _extract_json_from_text(text: str):
+#     """
+#     Robustly extracts a JSON object from a string, even if it's wrapped 
+#     in Markdown code blocks or contains extra text.
+#     """
+#     # 1. Remove <think> tags if present
+#     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
     
-    # 2. Try to find the JSON object using regex (from first { to last })
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if match:
-        json_str = match.group(0)
-    else:
-        # Fallback: just clean the original text
-        json_str = text
+#     # 2. Try to find the JSON object using regex (from first { to last })
+#     match = re.search(r"\{.*\}", text, re.DOTALL)
+#     if match:
+#         json_str = match.group(0)
+#     else:
+#         # Fallback: just clean the original text
+#         json_str = text
 
-    # 3. Clean up any remaining markdown backticks
-    json_str = json_str.replace("```json", "").replace("```", "").strip()
+#     # 3. Clean up any remaining markdown backticks
+#     json_str = json_str.replace("```json", "").replace("```", "").strip()
     
-    return json_str
+#     return json_str
+
+# def generate_fill_blanks_using_model(lesson_text: str):
+#     """
+#     Uses Qwen model to generate fill-in-the-blank questions
+#     for EACH sentence in the lesson.
+#     Returns clean JSON.
+#     """
+#     load_qwen_model()
+
+#     # Normalize text
+#     text = lesson_text.replace("\n", " ").replace("\r", " ")
+#     text = re.sub(r"\s+", " ", text).strip()
+
+#     sentences = re.split(r'(?<=[.!?])\s+', text)
+#     results = []
+#     sid = 1
+
+#     print(f"[Debug] Total sentences found: {len(sentences)}")
+
+#     for sentence in sentences:
+#         # Check word count (adjusted to > 3 to catch short sentences like "I like cats.")
+#         if len(sentence.split()) < 4: 
+#             print(f"[Debug] Skipping short sentence: {sentence}")
+#             continue
+
+#         print(f"[Debug] Processing Sentence {sid}: {sentence[:30]}...")
+
+#         messages = [
+#             {
+#                 "role": "user",
+#                 "content": (
+#                     "You are a teacher creating a fill-in-the-blank question.\n"
+#                     "Task:\n"
+#                     "1. Select ONE important word from the sentence to hide.\n"
+#                     "2. Replace that word with '______'.\n"
+#                     "3. Return the result in STRICT JSON format.\n\n"
+#                     f"Sentence: \"{sentence}\"\n\n"
+#                     "Output JSON format:\n"
+#                     "{\n"
+#                     '  "blank_sentence": "The ______ is blue.",\n'
+#                     '  "answer": "sky"\n'
+#                     "}"
+#                 )
+#             }
+#         ]
+
+#         prompt = tokenizer.apply_chat_template(
+#             messages,
+#             tokenize=False,
+#             add_generation_prompt=True
+#         )
+
+#         inputs = tokenizer(prompt, return_tensors="pt").to(DEVICE)
+
+#         with torch.no_grad():
+#             output = model.generate(
+#                 **inputs,
+#                 max_new_tokens=100,
+#                 temperature=0.1,  # Lower temp = more consistent formatting
+#                 do_sample=False,
+#                 pad_token_id=tokenizer.eos_token_id
+#             )
+
+#         decoded = tokenizer.decode(
+#             output[0][inputs["input_ids"].shape[-1]:],
+#             skip_special_tokens=True
+#         )
+
+#         # --- THE FIX: Extract JSON robustly ---
+#         cleaned_json_str = _extract_json_from_text(decoded)
+
+#         try:
+#             parsed = json.loads(cleaned_json_str)
+            
+#             # Validate keys exist
+#             if "blank_sentence" in parsed and "answer" in parsed:
+#                 results.append({
+#                     "sentence_id": sid,
+#                     "original": sentence,
+#                     "blank_sentence": parsed["blank_sentence"],
+#                     "answer": parsed["answer"]
+#                 })
+#                 print(f"[Debug] Success Sentence {sid}!")
+#                 sid += 1
+#             else:
+#                 print(f"[Debug] Failed validation for Sentence {sid}. Keys missing.")
+
+#         except json.JSONDecodeError as e:
+#             print(f"[Debug] JSON Error on Sentence {sid}: {e}")
+#             print(f"[Debug] Raw Output was: {decoded}")
+#             print(f"[Debug] Cleaned String was: {cleaned_json_str}")
+#             continue 
+
+#     return {
+#         "game_type": "fill_in_the_blanks",
+#         "total_questions": len(results),
+#         "questions": results,
+#         "status": "success"
+#     }
+
 
 def generate_fill_blanks_using_model(lesson_text: str):
     """
-    Uses Qwen model to generate fill-in-the-blank questions
-    for EACH sentence in the lesson.
-    Returns clean JSON.
+    Generate fill-in-the-blank questions using the model
+    ONLY to choose the important word.
+    JSON is constructed by code (safe & stable).
     """
+
     load_qwen_model()
 
     # Normalize text
@@ -186,42 +287,19 @@ def generate_fill_blanks_using_model(lesson_text: str):
     text = re.sub(r"\s+", " ", text).strip()
 
     sentences = re.split(r'(?<=[.!?])\s+', text)
+
     results = []
     sid = 1
 
-    print(f"[Debug] Total sentences found: {len(sentences)}")
-
     for sentence in sentences:
-        # Check word count (adjusted to > 3 to catch short sentences like "I like cats.")
-        if len(sentence.split()) < 4: 
-            print(f"[Debug] Skipping short sentence: {sentence}")
+        if len(sentence.split()) < 4:
             continue
 
-        print(f"[Debug] Processing Sentence {sid}: {sentence[:30]}...")
-
-        messages = [
-            {
-                "role": "user",
-                "content": (
-                    "You are a teacher creating a fill-in-the-blank question.\n"
-                    "Task:\n"
-                    "1. Select ONE important word from the sentence to hide.\n"
-                    "2. Replace that word with '______'.\n"
-                    "3. Return the result in STRICT JSON format.\n\n"
-                    f"Sentence: \"{sentence}\"\n\n"
-                    "Output JSON format:\n"
-                    "{\n"
-                    '  "blank_sentence": "The ______ is blue.",\n'
-                    '  "answer": "sky"\n'
-                    "}"
-                )
-            }
-        ]
-
-        prompt = tokenizer.apply_chat_template(
-            messages,
-            tokenize=False,
-            add_generation_prompt=True
+        # ---- MODEL PROMPT (WORD ONLY) ----
+        prompt = (
+            "Pick ONE important word from the sentence below.\n"
+            "Return ONLY the word. No explanation.\n\n"
+            f"Sentence: {sentence}"
         )
 
         inputs = tokenizer(prompt, return_tensors="pt").to(DEVICE)
@@ -229,41 +307,45 @@ def generate_fill_blanks_using_model(lesson_text: str):
         with torch.no_grad():
             output = model.generate(
                 **inputs,
-                max_new_tokens=100,
-                temperature=0.1,  # Lower temp = more consistent formatting
+                max_new_tokens=10,
+                temperature=0.2,
                 do_sample=False,
                 pad_token_id=tokenizer.eos_token_id
             )
 
-        decoded = tokenizer.decode(
+        
+        word = tokenizer.decode(
             output[0][inputs["input_ids"].shape[-1]:],
             skip_special_tokens=True
         )
 
-        # --- THE FIX: Extract JSON robustly ---
-        cleaned_json_str = _extract_json_from_text(decoded)
+# CLEAN THE WORD
+        word = word.strip()
+        word = re.sub(r"[^A-Za-z]", "", word)  # remove punctuation, spaces, etc.
 
-        try:
-            parsed = json.loads(cleaned_json_str)
-            
-            # Validate keys exist
-            if "blank_sentence" in parsed and "answer" in parsed:
-                results.append({
-                    "sentence_id": sid,
-                    "original": sentence,
-                    "blank_sentence": parsed["blank_sentence"],
-                    "answer": parsed["answer"]
-                })
-                print(f"[Debug] Success Sentence {sid}!")
-                sid += 1
-            else:
-                print(f"[Debug] Failed validation for Sentence {sid}. Keys missing.")
+        # FINAL SAFETY CHECK
+        if not word:
+            continue
 
-        except json.JSONDecodeError as e:
-            print(f"[Debug] JSON Error on Sentence {sid}: {e}")
-            print(f"[Debug] Raw Output was: {decoded}")
-            print(f"[Debug] Cleaned String was: {cleaned_json_str}")
-            continue 
+        if not re.search(rf"\b{re.escape(word)}\b", sentence, re.IGNORECASE):
+            continue
+        
+        # ---- CREATE BLANK ----
+        blank_sentence = re.sub(
+            rf"\b{re.escape(word)}\b",
+            "______",
+            sentence,
+            count=1,
+            flags=re.IGNORECASE
+        )
+
+        results.append({
+            "sentence_id": sid,
+            "original": sentence,
+            "blank_sentence": blank_sentence,
+            "answer": word
+        })
+        sid += 1
 
     return {
         "game_type": "fill_in_the_blanks",
