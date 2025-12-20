@@ -173,57 +173,86 @@ def get_game_simplified_response(input_text: str):
         "status": "success"
     }
 
-def generate_fill_in_the_blanks(original_text: str):
+def generate_fill_blanks_using_model(lesson_text: str):
     """
-    Generates fill-in-the-blank questions for EACH sentence
-    from the original lesson text.
-    Returns JSON-serializable dict.
+    Uses Qwen model to generate fill-in-the-blank questions
+    for EACH sentence in the lesson.
+    Returns clean JSON.
     """
 
-    # ---------- sentence split ----------
-    text = original_text.replace("\n", " ").replace("\r", " ")
+    load_qwen_model()
+
+    # Normalize text
+    text = lesson_text.replace("\n", " ").replace("\r", " ")
     text = re.sub(r"\s+", " ", text).strip()
-    sentences = re.split(r'(?<=[.!?])\s+', text)
 
-    items = []
-    sentence_id = 1
+    sentences = re.split(r'(?<=[.!?])\s+', text)
+    results = []
+    sid = 1
 
     for sentence in sentences:
-        if len(sentence.split()) < 5:
-            continue  # skip very small lines
-
-        # Extract candidate words
-        words = re.findall(r"[A-Za-z']+", sentence)
-
-        # Choose a meaningful word to blank
-        candidate = None
-        for w in words:
-            wl = w.lower()
-            if (
-                wl not in _STOPWORDS
-                and len(w) > 4
-                and w[0].islower()  # avoid names
-            ):
-                candidate = w
-                break
-
-        if not candidate:
+        if len(sentence.split()) < 6:
             continue
 
-        blank_sentence = sentence.replace(candidate, "______", 1)
+        messages = [
+            {
+                "role": "user",
+                "content": (
+                    "You are creating a fill-in-the-blank game for children.\n\n"
+                    "Given the sentence below:\n"
+                    "- Select ONE important word to hide\n"
+                    "- Replace it with ______\n"
+                    "- Do NOT change meaning\n"
+                    "- Do NOT add new information\n\n"
+                    "Return ONLY valid JSON in this exact format:\n"
+                    "{\n"
+                    '  "blank_sentence": "...",\n'
+                    '  "answer": "..." \n'
+                    "}\n\n"
+                    f"Sentence: {sentence}"
+                )
+            }
+        ]
 
-        items.append({
-            "sentence_id": sentence_id,
-            "original": sentence,
-            "blank_sentence": blank_sentence,
-            "answer": candidate
-        })
+        prompt = tokenizer.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True
+        )
 
-        sentence_id += 1
+        inputs = tokenizer(prompt, return_tensors="pt").to(DEVICE)
+
+        with torch.no_grad():
+            output = model.generate(
+                **inputs,
+                max_new_tokens=80,
+                temperature=0.2,
+                do_sample=False,
+                pad_token_id=tokenizer.eos_token_id
+            )
+
+        decoded = tokenizer.decode(
+            output[0][inputs["input_ids"].shape[-1]:],
+            skip_special_tokens=True
+        )
+
+        decoded = _clean_text(decoded)
+
+        try:
+            parsed = json.loads(decoded)
+            results.append({
+                "sentence_id": sid,
+                "original": sentence,
+                "blank_sentence": parsed["blank_sentence"],
+                "answer": parsed["answer"]
+            })
+            sid += 1
+        except Exception:
+            continue  # skip bad generations safely
 
     return {
         "game_type": "fill_in_the_blanks",
-        "total_sentences": len(items),
-        "items": items,
+        "total_questions": len(results),
+        "questions": results,
         "status": "success"
     }
