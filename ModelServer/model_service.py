@@ -5,7 +5,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 # -------------------------------------------------
 # CONFIG
 # -------------------------------------------------
-MODEL_NAME = "Qwen/Qwen2.5-7B-Instruct"
+MODEL_NAME = "Qwen/Qwen2.5-3B-Instruct"
 
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
