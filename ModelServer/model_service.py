@@ -150,6 +150,8 @@ def _extract_keywords(sentence: str, top_k: int = 2):
 def _make_blank(sentence: str, keyword: str):
     return sentence.replace(keyword, "______", 1)
 
+
+
 def get_game_simplified_response(input_text: str):
     simplified_lines = get_simplified_text(input_text)
     original_lines = re.split(r'(?<=[.!?])\s+', input_text.strip())
@@ -168,5 +170,60 @@ def get_game_simplified_response(input_text: str):
 
     return {
         "lines": game_output,
+        "status": "success"
+    }
+
+def generate_fill_in_the_blanks(original_text: str):
+    """
+    Generates fill-in-the-blank questions for EACH sentence
+    from the original lesson text.
+    Returns JSON-serializable dict.
+    """
+
+    # ---------- sentence split ----------
+    text = original_text.replace("\n", " ").replace("\r", " ")
+    text = re.sub(r"\s+", " ", text).strip()
+    sentences = re.split(r'(?<=[.!?])\s+', text)
+
+    items = []
+    sentence_id = 1
+
+    for sentence in sentences:
+        if len(sentence.split()) < 5:
+            continue  # skip very small lines
+
+        # Extract candidate words
+        words = re.findall(r"[A-Za-z']+", sentence)
+
+        # Choose a meaningful word to blank
+        candidate = None
+        for w in words:
+            wl = w.lower()
+            if (
+                wl not in _STOPWORDS
+                and len(w) > 4
+                and w[0].islower()  # avoid names
+            ):
+                candidate = w
+                break
+
+        if not candidate:
+            continue
+
+        blank_sentence = sentence.replace(candidate, "______", 1)
+
+        items.append({
+            "sentence_id": sentence_id,
+            "original": sentence,
+            "blank_sentence": blank_sentence,
+            "answer": candidate
+        })
+
+        sentence_id += 1
+
+    return {
+        "game_type": "fill_in_the_blanks",
+        "total_sentences": len(items),
+        "items": items,
         "status": "success"
     }
