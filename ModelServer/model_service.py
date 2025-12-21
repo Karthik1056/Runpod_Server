@@ -729,6 +729,74 @@ def generate_mcq_questions(simplified_lines: list, lang_code: str):
             continue
             
     return questions
+
+# -------------------------------------------------
+# MATCH THE FOLLOWING (MULTI-LANGUAGE)
+# -------------------------------------------------
+def generate_match_following(simplified_lines: list, lang_code: str):
+    """
+    Splits sentences into two parts (Left & Right) for matching.
+    """
+    load_qwen_model()
+    pairs = []
+    pid = 1
+    
+    lang_map = {"en": "English", "hn": "Hindi", "kn": "Kannada"}
+    lang_name = lang_map.get(lang_code, "English")
+    
+    print(f"[Match] Generating pairs for {len(simplified_lines)} lines in {lang_name}...")
+
+    for sentence in simplified_lines:
+        if len(sentence.split()) < 3: continue
+        
+        messages = [
+            {
+                "role": "system", 
+                "content": "You are a puzzle generator. Output only JSON."
+            },
+            {
+                "role": "user", 
+                "content": (
+                    f"Task: Split this {lang_name} sentence into two meaningful parts for a 'Match the Following' game.\n"
+                    "1. 'left_part': The Subject or first half.\n"
+                    "2. 'right_part': The Definition or second half.\n"
+                    "3. Return strict JSON.\n\n"
+                    f"Input: \"{sentence}\"\n"
+                    "Output Format: {\"left_part\": \"...\", \"right_part\": \"...\"}\n"
+                    "Output:"
+                )
+            }
+        ]
+        
+        prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = tokenizer(prompt, return_tensors="pt").to(DEVICE)
+        
+        with torch.no_grad():
+            output = model.generate(
+                **inputs, 
+                max_new_tokens=100, 
+                do_sample=False, 
+                temperature=0.01
+            )
+            
+        decoded = tokenizer.decode(output[0][inputs["input_ids"].shape[-1]:], skip_special_tokens=True)
+        cleaned_json = _extract_json_from_text(decoded)
+        
+        try:
+            parsed = json.loads(cleaned_json)
+            if "left_part" in parsed and "right_part" in parsed:
+                pairs.append({
+                    "id": pid,
+                    "original_sentence": sentence,
+                    "left": parsed["left_part"],
+                    "right": parsed["right_part"]
+                })
+                pid += 1
+        except Exception as e:
+            print(f"[Skip] Match Error: {e}")
+            continue
+            
+    return pairs
 # -------------------------------------------------
 # FILL BLANKS (Unchanged - uses English logic)
 # -------------------------------------------------
