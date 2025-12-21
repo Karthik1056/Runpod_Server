@@ -378,7 +378,7 @@
 import re
 import torch
 import json
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer ,BitsAndBytesConfig
 from deep_translator import GoogleTranslator
 
 # -------------------------------------------------
@@ -386,7 +386,7 @@ from deep_translator import GoogleTranslator
 # -------------------------------------------------
 # We use the 7B model for logic, but since it's English-only mode, 
 # you could even downgrade to 3B to save speed if 7B is too slow.
-MODEL_NAME = "Qwen/Qwen2.5-7B-Instruct-AWQ" # Or your 3B model
+MODEL_NAME = "Qwen/Qwen2.5-7B-Instruct" # Or your 3B model
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 model = None
@@ -400,11 +400,25 @@ def load_qwen_model(force_reload: bool = False):
     if model is not None and tokenizer is not None and not force_reload:
         return model, tokenizer
 
-    print(f"[model_service] Loading {MODEL_NAME}...")
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, use_fast=True, trust_remote_code=True)
-    model = AutoModelForCausalLM.from_pretrained(
-        MODEL_NAME, device_map="auto", trust_remote_code=True
+    print(f"[model_service] Loading {MODEL_NAME} with BitsAndBytes...")
+
+    # 2. Define the NF4 Quantization Config
+    bnb_config = BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_quant_type="nf4",
+        bnb_4bit_compute_dtype=torch.float16,
     )
+
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, use_fast=True, trust_remote_code=True)
+    
+    # 3. Load with the config
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_NAME,
+        quantization_config=bnb_config, # <--- This does the magic
+        device_map="auto",
+        trust_remote_code=True
+    )
+    
     return model, tokenizer
 
 # -------------------------------------------------
