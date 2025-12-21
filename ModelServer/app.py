@@ -229,6 +229,26 @@ def generate_jumbled():
         json.dump(output, f, indent=4, ensure_ascii=False)
 
     return jsonify(output), 200
+
+@app.route("/generate_syllables", methods=["POST"])
+def generate_syllables():
+    data = request.get_json()
+    lines = data.get("simplified_lines", [])
+    lang = data.get("language", "en")
+    
+    questions = model_service.generate_syllable_splitter(lines, lang)
+    
+    output = {
+        "status": "success",
+        "language": lang,
+        "questions": questions
+    }
+    
+    # Debug save
+    with open("saved_syllables.json", "w", encoding="utf-8") as f:
+        json.dump(output, f, indent=4, ensure_ascii=False)
+
+    return jsonify(output), 200
 # ---------------------------------------------------------
 # RUN
 # ---------------------------------------------------------
