@@ -59,15 +59,14 @@ def game_simplify():
 
 #     result = model_service.generate_fill_blanks_using_model(data["text"])
 #     return jsonify(result), 200
-
-@app.route("/fill_blank_test", methods=["POST"])
-def fill_blank_test():
+@app.route("/fill_blanks", methods=["POST"])
+def fill_blanks():
     data = request.get_json()
 
     if not data or "text" not in data:
         return {"status": "error", "message": "Missing text"}, 400
 
-    result = model_service.generate_fill_blanks_using_model(data["text"])
+    result = model_service.generate_fill_in_the_blanks(data["text"])
     return jsonify(result), 200
 
 # ---------------------------------------------------------
