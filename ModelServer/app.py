@@ -113,6 +113,36 @@ def generate_quiz():
 
     return jsonify(output), 200
 
+@app.route("/generate_mcq", methods=["POST"])
+def generate_mcq():
+    data = request.get_json()
+
+    # Validate Input
+    if not data or "simplified_lines" not in data:
+        return {"status": "error", "message": "Missing 'simplified_lines' list"}, 400
+
+    lines = data["simplified_lines"]
+    lang = data.get("language", "en") # 'kn', 'hn', 'en'
+
+    if not isinstance(lines, list):
+         return {"status": "error", "message": "'simplified_lines' must be a list"}, 400
+
+    # GENERATE MCQs
+    mcq_questions = model_service.generate_mcq_questions(lines, lang)
+
+    output = {
+        "status": "success",
+        "language": lang,
+        "total_questions": len(mcq_questions),
+        "questions": mcq_questions
+    }
+    
+    # Save for debugging
+    with open("saved_mcq.json", "w", encoding="utf-8") as f:
+        json.dump(output, f, indent=4, ensure_ascii=False)
+
+    return jsonify(output), 200
+    
 # ---------------------------------------------------------
 # RUN
 # ---------------------------------------------------------
