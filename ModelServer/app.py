@@ -75,6 +75,7 @@ def game_simplify():
 
 #     result = model_service.generate_fill_blanks_using_model(data["text"])
 #     return jsonify(result), 200
+
 @app.route("/fill_blanks", methods=["POST"])
 def fill_blanks():
     data = request.get_json()
@@ -84,6 +85,32 @@ def fill_blanks():
 
     result = model_service.generate_fill_in_the_blanks(data["text"])
     return jsonify(result), 200
+
+    @app.route("/generate_quiz", methods=["POST"])
+def generate_quiz():
+    data = request.get_json()
+
+    # Validate Input
+    if not data or "simplified_lines" not in data:
+        return {"status": "error", "message": "Missing 'simplified_lines' list"}, 400
+
+    lines = data["simplified_lines"]
+    lang = data.get("language", "en") # 'kn', 'hn', 'en'
+
+    if not isinstance(lines, list):
+         return {"status": "error", "message": "'simplified_lines' must be a list"}, 400
+
+    # USE PURE PYTHON FUNCTION
+    quiz_questions = model_service.generate_fill_in_the_blanks_python(lines, lang)
+
+    output = {
+        "status": "success",
+        "language": lang,
+        "total_questions": len(quiz_questions),
+        "questions": quiz_questions
+    }
+
+    return jsonify(output), 200
 
 # ---------------------------------------------------------
 # RUN
