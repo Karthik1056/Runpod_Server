@@ -86,7 +86,8 @@ def fill_blanks():
     result = model_service.generate_fill_in_the_blanks(data["text"])
     return jsonify(result), 200
 
-    @app.route("/generate_quiz", methods=["POST"])
+
+@app.route("/generate_quiz_fill", methods=["POST"])
 def generate_quiz():
     data = request.get_json()
 
