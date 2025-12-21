@@ -273,83 +273,65 @@ _STOPWORDS = {
 #     }
 
 
-def generate_fill_blanks_using_model(lesson_text: str):
-    """
-    Generate fill-in-the-blank questions using the model
-    ONLY to choose the important word.
-    JSON is constructed by code (safe & stable).
-    """
-
-    load_qwen_model()
-
-    # Normalize text
-    text = lesson_text.replace("\n", " ").replace("\r", " ")
+def split_sentences(text: str):
+    text = text.replace("\n", " ").replace("\r", " ")
     text = re.sub(r"\s+", " ", text).strip()
+    return re.split(r'(?<=[.!?])\s+', text)
 
-    sentences = re.split(r'(?<=[.!?])\s+', text)
+# -----------------------------
+# PICK IMPORTANT WORD
+# -----------------------------
+def pick_word(sentence: str):
+    words = re.findall(r"[A-Za-z']+", sentence)
 
-    results = []
-    sid = 1
+    for word in words:
+        lw = word.lower()
+        if lw not in STOPWORDS and len(word) >= 4:
+            return word
+
+    return None
+
+# -----------------------------
+# CREATE BLANK
+# -----------------------------
+def create_blank(sentence: str, word: str):
+    return re.sub(
+        rf"\b{re.escape(word)}\b",
+        "______",
+        sentence,
+        count=1
+    )
+
+# -----------------------------
+# MAIN GAME FUNCTION
+# -----------------------------
+def generate_fill_in_the_blanks(lesson_text: str):
+    sentences = split_sentences(lesson_text)
+
+    questions = []
+    qid = 1
 
     for sentence in sentences:
         if len(sentence.split()) < 4:
             continue
 
-        # ---- MODEL PROMPT (WORD ONLY) ----
-        prompt = (
-            "Pick ONE important word from the sentence below.\n"
-            "Return ONLY the word. No explanation.\n\n"
-            f"Sentence: {sentence}"
-        )
-
-        inputs = tokenizer(prompt, return_tensors="pt").to(DEVICE)
-
-        with torch.no_grad():
-            output = model.generate(
-                **inputs,
-                max_new_tokens=10,
-                temperature=0.2,
-                do_sample=False,
-                pad_token_id=tokenizer.eos_token_id
-            )
-
-        
-        word = tokenizer.decode(
-            output[0][inputs["input_ids"].shape[-1]:],
-            skip_special_tokens=True
-        )
-
-# CLEAN THE WORD
-        word = word.strip()
-        word = re.sub(r"[^A-Za-z]", "", word)  # remove punctuation, spaces, etc.
-
-        # FINAL SAFETY CHECK
+        word = pick_word(sentence)
         if not word:
             continue
 
-        if not re.search(rf"\b{re.escape(word)}\b", sentence, re.IGNORECASE):
-            continue
-        
-        # ---- CREATE BLANK ----
-        blank_sentence = re.sub(
-            rf"\b{re.escape(word)}\b",
-            "______",
-            sentence,
-            count=1,
-            flags=re.IGNORECASE
-        )
+        blank_sentence = create_blank(sentence, word)
 
-        results.append({
-            "sentence_id": sid,
+        questions.append({
+            "id": qid,
             "original": sentence,
-            "blank_sentence": blank_sentence,
+            "fill_blank": blank_sentence,
             "answer": word
         })
-        sid += 1
+        qid += 1
 
     return {
         "game_type": "fill_in_the_blanks",
-        "total_questions": len(results),
-        "questions": results,
+        "total_questions": len(questions),
+        "questions": questions,
         "status": "success"
     }
