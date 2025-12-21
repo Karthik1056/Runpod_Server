@@ -198,6 +198,37 @@ def generate_tf():
         json.dump(output, f, indent=4, ensure_ascii=False)
 
     return jsonify(output), 200
+
+
+@app.route("/generate_jumbled", methods=["POST"])
+def generate_jumbled():
+    data = request.get_json()
+
+    if not data or "simplified_lines" not in data:
+        return {"status": "error", "message": "Missing 'simplified_lines' list"}, 400
+
+    lines = data["simplified_lines"]
+    # We don't strictly need 'language' for this logic, but good to have
+    lang = data.get("language", "en") 
+
+    if not isinstance(lines, list):
+         return {"status": "error", "message": "'simplified_lines' must be a list"}, 400
+
+    # GENERATE JUMBLED WORDS
+    # Note: We use the Python function directly here
+    jumbled_questions = model_service.generate_jumbled_sentences(lines)
+
+    output = {
+        "status": "success",
+        "language": lang,
+        "total_questions": len(jumbled_questions),
+        "questions": jumbled_questions
+    }
+    
+    with open("saved_jumbled.json", "w", encoding="utf-8") as f:
+        json.dump(output, f, indent=4, ensure_ascii=False)
+
+    return jsonify(output), 200
 # ---------------------------------------------------------
 # RUN
 # ---------------------------------------------------------
