@@ -142,6 +142,34 @@ def generate_mcq():
         json.dump(output, f, indent=4, ensure_ascii=False)
 
     return jsonify(output), 200
+
+@app.route("/generate_match", methods=["POST"])
+def generate_match():
+    data = request.get_json()
+
+    if not data or "simplified_lines" not in data:
+        return {"status": "error", "message": "Missing 'simplified_lines' list"}, 400
+
+    lines = data["simplified_lines"]
+    lang = data.get("language", "en")
+
+    if not isinstance(lines, list):
+         return {"status": "error", "message": "'simplified_lines' must be a list"}, 400
+
+    # GENERATE PAIRS
+    match_pairs = model_service.generate_match_following(lines, lang)
+
+    output = {
+        "status": "success",
+        "language": lang,
+        "total_pairs": len(match_pairs),
+        "pairs": match_pairs
+    }
+    
+    with open("saved_match.json", "w", encoding="utf-8") as f:
+        json.dump(output, f, indent=4, ensure_ascii=False)
+
+    return jsonify(output), 200
     
 # ---------------------------------------------------------
 # RUN
