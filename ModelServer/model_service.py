@@ -797,6 +797,83 @@ def generate_match_following(simplified_lines: list, lang_code: str):
             continue
             
     return pairs
+
+# -------------------------------------------------
+# TRUE / FALSE GENERATION
+# -------------------------------------------------
+def generate_true_false_questions(simplified_lines: list, lang_code: str):
+    """
+    Generates True/False questions.
+    The model randomly decides to make a statement True (fact) or False (contradiction).
+    """
+    load_qwen_model()
+    questions = []
+    qid = 1
+    
+    lang_map = {"en": "English", "hn": "Hindi", "kn": "Kannada"}
+    lang_name = lang_map.get(lang_code, "English")
+    
+    print(f"[T/F] Generating questions for {len(simplified_lines)} lines in {lang_name}...")
+
+    for sentence in simplified_lines:
+        if len(sentence.split()) < 3: continue
+        
+        # We tell the model to flip a coin: Make it True OR False.
+        messages = [
+            {
+                "role": "system", 
+                "content": "You are a quiz generator. Output only JSON."
+            },
+            {
+                "role": "user", 
+                "content": (
+                    f"Task: Create a True/False statement based on this {lang_name} sentence.\n"
+                    "1. Randomly decide to make the statement TRUE (keep meaning) or FALSE (change a key fact).\n"
+                    "2. Return strict JSON.\n\n"
+                    f"Input: \"{sentence}\"\n"
+                    "Output Format:\n"
+                    "{\n"
+                    "  \"statement\": \"Statement text...\",\n"
+                    "  \"answer\": \"True\" or \"False\"\n"
+                    "}\n"
+                    "Output:"
+                )
+            }
+        ]
+        
+        prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = tokenizer(prompt, return_tensors="pt").to(DEVICE)
+        
+        with torch.no_grad():
+            output = model.generate(
+                **inputs, 
+                max_new_tokens=100, 
+                do_sample=True,      # Enable sampling so it randomly picks True or False
+                temperature=0.7      # Higher temp = more variety in T/F generation
+            )
+            
+        decoded = tokenizer.decode(output[0][inputs["input_ids"].shape[-1]:], skip_special_tokens=True)
+        cleaned_json = _extract_json_from_text(decoded)
+        
+        try:
+            parsed = json.loads(cleaned_json)
+            if "statement" in parsed and "answer" in parsed:
+                # Standardize answer to Boolean or String
+                ans = parsed["answer"].strip().title() # "True" or "False"
+                
+                questions.append({
+                    "id": qid,
+                    "original_sentence": sentence,
+                    "statement": parsed["statement"],
+                    "options": ["True", "False"],
+                    "correct_answer": ans
+                })
+                qid += 1
+        except Exception as e:
+            print(f"[Skip] T/F Error: {e}")
+            continue
+            
+    return questions
 # -------------------------------------------------
 # FILL BLANKS (Unchanged - uses English logic)
 # -------------------------------------------------
