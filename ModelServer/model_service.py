@@ -393,6 +393,12 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 model = None
 tokenizer = None
 
+def _clean_text(text: str) -> str:
+    """Removes <think> tags and extra whitespace."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    text = text.replace("```json", "").replace("```", "").strip()
+    return text
+
 # -------------------------------------------------
 # LOAD MODEL
 # -------------------------------------------------
@@ -551,7 +557,15 @@ STOPWORDS_KN = {
 # -------------------------------------------------
 # 2. PURE PYTHON LOGIC
 # -------------------------------------------------
-
+def _extract_json_from_text(text: str):
+    """Robustly extracts JSON object from text."""
+    text = _clean_text(text)
+    # Find the first '{' and the last '}'
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        return match.group(0)
+    return text
+    
 def _get_tokens(text: str, lang: str):
     """
     Splits text into words based on language script.
