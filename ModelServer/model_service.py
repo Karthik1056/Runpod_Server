@@ -874,6 +874,47 @@ def generate_true_false_questions(simplified_lines: list, lang_code: str):
             continue
             
     return questions
+
+# -------------------------------------------------
+# SENTENCE ORDERING PUZZLE (JUMBLED WORDS)
+# -------------------------------------------------
+def generate_jumbled_sentences(simplified_lines: list):
+    """
+    Takes sentences and returns shuffled words for a reordering game.
+    Uses Pure Python (Fast & Accurate).
+    """
+    questions = []
+    qid = 1
+    
+    for sentence in simplified_lines:
+        clean_sentence = sentence.strip()
+        if not clean_sentence: continue
+
+        # 1. Tokenize (Split by space)
+        # We remove trailing punctuation like '.' or '|' so it doesn't give away the end.
+        words = re.findall(r'\S+', clean_sentence)
+        
+        # Skip if sentence is too short (needs at least 3 words to be a puzzle)
+        if len(words) < 3: continue
+        
+        # 2. Create the Jumbled Version
+        jumbled_words = words.copy()
+        random.shuffle(jumbled_words)
+        
+        # Make sure we didn't accidentally return the original order
+        # If it matches, shuffle again once
+        if jumbled_words == words:
+            random.shuffle(jumbled_words)
+
+        questions.append({
+            "id": qid,
+            "original_sentence": clean_sentence,
+            "jumbled_words": jumbled_words,
+            "correct_order": words 
+        })
+        qid += 1
+            
+    return questions
 # -------------------------------------------------
 # FILL BLANKS (Unchanged - uses English logic)
 # -------------------------------------------------
