@@ -1,380 +1,4 @@
-# import re
-# import torch
-# from transformers import AutoModelForCausalLM, AutoTokenizer
-# import json
-# from collections import Counter
-# # -------------------------------------------------
-# # CONFIG
-# # -------------------------------------------------
-# MODEL_NAME = "Qwen/Qwen2.5-3B-Instruct"
-
-
-# DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-# DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
-
-# model = None
-# tokenizer = None
-
-# # -------------------------------------------------
-# # LOAD MODEL (ONLY ONCE)
-# # -------------------------------------------------
-# def load_qwen_model(force_reload: bool = False):
-#     global model, tokenizer
-
-#     if model is not None and tokenizer is not None and not force_reload:
-#         return model, tokenizer
-
-#     print(f"[model_service] Loading {MODEL_NAME} on {DEVICE}...")
-
-#     tokenizer = AutoTokenizer.from_pretrained(
-#         MODEL_NAME,
-#         use_fast=True,
-#         trust_remote_code=True
-#     )
-#     tokenizer.pad_token = tokenizer.eos_token
-
-#     model = AutoModelForCausalLM.from_pretrained(
-#         MODEL_NAME,
-#         torch_dtype=DTYPE,
-#         device_map="auto" if DEVICE == "cuda" else {"": DEVICE},
-#         trust_remote_code=True
-#     )
-
-#     model.eval()
-#     print("[model_service] Model loaded successfully ✓")
-
-#     return model, tokenizer
-
-
-# # -------------------------------------------------
-# # CLEAN OUTPUT
-# # -------------------------------------------------
-# def _clean_text(text: str) -> str:
-#     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-#     text = re.sub(r"\s+", " ", text)
-#     return text.strip()
-
-
-# # -------------------------------------------------
-# # SIMPLIFY A SINGLE SENTENCE
-# # -------------------------------------------------
-# def simplify_single_sentence(sentence: str) -> str:
-#     load_qwen_model()
-
-#     messages = [
-#         {
-#             "role": "user",
-#             "content": (
-#                 "Rewrite the sentence in very simple English for a young child with dyslexia.\n"
-#                 "Rules:\n"
-#                 "- Keep the SAME meaning\n"
-#                 "- Do NOT change animals, people, or places\n"
-#                 "- Do NOT add new ideas\n"
-#                 "- Use short and easy words\n"
-#                 "- Write ONE clear sentence only\n\n"
-#                 f"Sentence: {sentence}"
-#             )
-#         }
-#     ]
-
-#     prompt = tokenizer.apply_chat_template(
-#         messages,
-#         tokenize=False,
-#         add_generation_prompt=True
-#     )
-
-#     inputs = tokenizer(prompt, return_tensors="pt").to(DEVICE)
-
-#     with torch.no_grad():
-#         outputs = model.generate(
-#             **inputs,
-#             max_new_tokens=45,
-#             temperature=0.3,
-#             do_sample=False,
-#             repetition_penalty=1.1,
-#             pad_token_id=tokenizer.eos_token_id
-#     )
-
-
-#     decoded = tokenizer.decode(
-#         outputs[0][inputs["input_ids"].shape[-1]:],
-#         skip_special_tokens=True
-#     )
-
-#     decoded = _clean_text(decoded)
-
-#     return decoded if decoded else sentence
-
-
-# # -------------------------------------------------
-# # PARAGRAPH → SENTENCE-BY-SENTENCE SIMPLIFICATION
-# # -------------------------------------------------
-# def get_simplified_text(input_text: str):
-#     # normalize whitespace
-#     text = input_text.replace("\n", " ").replace("\r", " ")
-#     text = re.sub(r"\s+", " ", text).strip()
-
-#     # sentence split (safe for stories)
-#     sentences = re.split(r'(?<=[.!?])\s+', text)
-#     sentences = [s.strip() for s in sentences if len(s.strip()) > 3]
-
-#     simplified = []
-
-#     for sentence in sentences:
-#         try:
-#             simplified.append(simplify_single_sentence(sentence))
-#         except Exception:
-#             simplified.append(sentence)
-
-#     return simplified
-
-
-# # -------------------------------------------------
-# # GAME MODE (OPTIONAL)
-# # -------------------------------------------------
-# STOPWORDS = {
-#     "the","and","a","an","in","on","at","for","to","of","with",
-#     "is","are","was","were","be","by","that","this","it","as",
-#     "from","they","their","has","have","he","she","we","you","i"
-# }
-
-# # def _extract_keywords(sentence: str, top_k: int = 2):
-# #     words = re.findall(r"[A-Za-z']+", sentence)
-# #     good = []
-# #     for w in words:
-# #         if w.lower() not in _STOPWORDS and len(w) > 4:
-# #             good.append(w)
-# #         if len(good) >= top_k:
-# #             break
-# #     return good if good else ["word"]
-
-# # def _make_blank(sentence: str, keyword: str):
-# #     return sentence.replace(keyword, "______", 1)
-
-
-
-# # def _extract_json_from_text(text: str):
-# #     """
-# #     Robustly extracts a JSON object from a string, even if it's wrapped 
-# #     in Markdown code blocks or contains extra text.
-# #     """
-# #     # 1. Remove <think> tags if present
-# #     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    
-# #     # 2. Try to find the JSON object using regex (from first { to last })
-# #     match = re.search(r"\{.*\}", text, re.DOTALL)
-# #     if match:
-# #         json_str = match.group(0)
-# #     else:
-# #         # Fallback: just clean the original text
-# #         json_str = text
-
-# #     # 3. Clean up any remaining markdown backticks
-# #     json_str = json_str.replace("```json", "").replace("```", "").strip()
-    
-# #     return json_str
-
-# # def generate_fill_blanks_using_model(lesson_text: str):
-# #     """
-# #     Uses Qwen model to generate fill-in-the-blank questions
-# #     for EACH sentence in the lesson.
-# #     Returns clean JSON.
-# #     """
-# #     load_qwen_model()
-
-# #     # Normalize text
-# #     text = lesson_text.replace("\n", " ").replace("\r", " ")
-# #     text = re.sub(r"\s+", " ", text).strip()
-
-# #     sentences = re.split(r'(?<=[.!?])\s+', text)
-# #     results = []
-# #     sid = 1
-
-# #     print(f"[Debug] Total sentences found: {len(sentences)}")
-
-# #     for sentence in sentences:
-# #         # Check word count (adjusted to > 3 to catch short sentences like "I like cats.")
-# #         if len(sentence.split()) < 4: 
-# #             print(f"[Debug] Skipping short sentence: {sentence}")
-# #             continue
-
-# #         print(f"[Debug] Processing Sentence {sid}: {sentence[:30]}...")
-
-# #         messages = [
-# #             {
-# #                 "role": "user",
-# #                 "content": (
-# #                     "You are a teacher creating a fill-in-the-blank question.\n"
-# #                     "Task:\n"
-# #                     "1. Select ONE important word from the sentence to hide.\n"
-# #                     "2. Replace that word with '______'.\n"
-# #                     "3. Return the result in STRICT JSON format.\n\n"
-# #                     f"Sentence: \"{sentence}\"\n\n"
-# #                     "Output JSON format:\n"
-# #                     "{\n"
-# #                     '  "blank_sentence": "The ______ is blue.",\n'
-# #                     '  "answer": "sky"\n'
-# #                     "}"
-# #                 )
-# #             }
-# #         ]
-
-# #         prompt = tokenizer.apply_chat_template(
-# #             messages,
-# #             tokenize=False,
-# #             add_generation_prompt=True
-# #         )
-
-# #         inputs = tokenizer(prompt, return_tensors="pt").to(DEVICE)
-
-# #         with torch.no_grad():
-# #             output = model.generate(
-# #                 **inputs,
-# #                 max_new_tokens=100,
-# #                 temperature=0.1,  # Lower temp = more consistent formatting
-# #                 do_sample=False,
-# #                 pad_token_id=tokenizer.eos_token_id
-# #             )
-
-# #         decoded = tokenizer.decode(
-# #             output[0][inputs["input_ids"].shape[-1]:],
-# #             skip_special_tokens=True
-# #         )
-
-# #         # --- THE FIX: Extract JSON robustly ---
-# #         cleaned_json_str = _extract_json_from_text(decoded)
-
-# #         try:
-# #             parsed = json.loads(cleaned_json_str)
-            
-# #             # Validate keys exist
-# #             if "blank_sentence" in parsed and "answer" in parsed:
-# #                 results.append({
-# #                     "sentence_id": sid,
-# #                     "original": sentence,
-# #                     "blank_sentence": parsed["blank_sentence"],
-# #                     "answer": parsed["answer"]
-# #                 })
-# #                 print(f"[Debug] Success Sentence {sid}!")
-# #                 sid += 1
-# #             else:
-# #                 print(f"[Debug] Failed validation for Sentence {sid}. Keys missing.")
-
-# #         except json.JSONDecodeError as e:
-# #             print(f"[Debug] JSON Error on Sentence {sid}: {e}")
-# #             print(f"[Debug] Raw Output was: {decoded}")
-# #             print(f"[Debug] Cleaned String was: {cleaned_json_str}")
-# #             continue 
-
-# #     return {
-# #         "game_type": "fill_in_the_blanks",
-# #         "total_questions": len(results),
-# #         "questions": results,
-# #         "status": "success"
-# #     }
-
-
-# def split_sentences(text: str):
-#     text = text.replace("\n", " ").replace("\r", " ")
-#     text = re.sub(r"\s+", " ", text).strip()
-#     return re.split(r'(?<=[.!?])\s+', text)
-
-
-# def tokenize(text: str):
-#     return re.findall(r"[A-Za-z']+", text)
-
-
-# # -----------------------------
-# # SMART WORD PICKER
-# # -----------------------------
-# def pick_smart_word(sentence, used_words, word_freq):
-#     words = tokenize(sentence)
-#     lower_words = [w.lower() for w in words]
-
-#     for i, word in enumerate(words):
-#         lw = word.lower()
-
-#         # Rule 1: never blank first word
-#         if i == 0:
-#             continue
-
-#         # Rule 2: skip stopwords
-#         if lw in STOPWORDS:
-#             continue
-
-#         # Rule 3: avoid reuse
-#         if lw in used_words:
-#             continue
-
-#         # Rule 4: skip very short words
-#         if len(lw) < 4:
-#             continue
-
-#         # Rule 5: skip adverbs & connectors
-#         if lw.endswith(("ly", "ever")):
-#             continue
-
-#         # Rule 6: avoid words after articles
-#         if i > 0 and lower_words[i - 1] in {"the", "a", "an"}:
-#             continue
-
-#         # Rule 7: prefer repeated meaningful words
-#         if word_freq[lw] >= 1:
-#             return word
-
-#     return None
-
-
-# # -----------------------------
-# # GAME GENERATION
-# # -----------------------------
-# def generate_fill_in_the_blanks(text: str):
-#     sentences = split_sentences(text)
-
-#     all_words = []
-#     for s in sentences:
-#         all_words.extend(tokenize(s))
-
-#     word_freq = Counter(w.lower() for w in all_words)
-
-#     used_words = set()
-#     questions = []
-#     qid = 1
-
-#     for sentence in sentences:
-#         if len(sentence.split()) < 4:
-#             continue
-
-#         chosen_word = pick_smart_word(sentence, used_words, word_freq)
-#         if not chosen_word:
-#             continue
-
-#         used_words.add(chosen_word.lower())
-
-#         blank_sentence = re.sub(
-#             rf"\b{re.escape(chosen_word)}\b",
-#             "______",
-#             sentence,
-#             count=1
-#         )
-
-#         questions.append({
-#             "id": qid,
-#             "original": sentence,
-#             "fill_blank": blank_sentence,
-#             "answer": chosen_word
-#         })
-#         qid += 1
-
-#     return {
-#         "game_type": "fill_in_the_blanks",
-#         "total_questions": len(questions),
-#         "questions": questions,
-#         "status": "success"
-#     }
-
-
-
+import pyphen
 import re
 import torch
 import json
@@ -913,6 +537,97 @@ def generate_jumbled_sentences(simplified_lines: list):
             "correct_order": words 
         })
         qid += 1
+            
+    return questions
+  # Ensure you installed this
+
+# -------------------------------------------------
+# SYLLABLE SPLITTER (DECODING GAME)
+# -------------------------------------------------
+
+def _get_indic_clusters(word: str):
+    """
+    Splits Indian words (Hindi/Kannada) into readable chunks (Graphemes).
+    It ensures Matras (vowel signs) stay attached to their Consonants.
+    """
+    clusters = []
+    current_chunk = ""
+    
+    # Common Unicode ranges for Indic Matras/Signs (devanagari & kannada)
+    # This logic checks: "Is this char a modifier?" If yes, glue to previous.
+    for char in word:
+        # Check if char is a Base Letter or a Modifier
+        # Modifiers usually fall in specific unicode offsets relative to the block start
+        # Simple heuristic: If it's a "Mark" or "Sign", attach it.
+        
+        is_modifier = False
+        # Devanagari (Hindi) Modifiers: 093A-0963
+        if '\u093e' <= char <= '\u0963' or '\u0900' <= char <= '\u0903' or char == '\u094d': 
+            is_modifier = True
+        
+        # Kannada Modifiers: 0CBE-0CE3
+        if '\u0cbe' <= char <= '\u0ce3' or '\u0c82' <= char <= '\u0c83' or char == '\u0ccd':
+            is_modifier = True
+            
+        if is_modifier and current_chunk:
+            current_chunk += char
+        else:
+            if current_chunk:
+                clusters.append(current_chunk)
+            current_chunk = char
+            
+    if current_chunk:
+        clusters.append(current_chunk)
+        
+    return clusters
+
+def generate_syllable_splitter(simplified_lines: list, lang_code: str = "en"):
+    """
+    Breaks long words into clickable syllables.
+    """
+    questions = []
+    qid = 1
+    
+    # Setup English Hyphenator
+    dic = pyphen.Pyphen(lang='en') if lang_code == "en" else None
+
+    for line in simplified_lines:
+        # Pick the longest/hardest word in the sentence to split
+        words = line.split()
+        long_words = [w for w in words if len(w) > 4] # Ignore short words like "is", "the"
+        
+        if not long_words: continue
+        
+        # Process up to 2 words per line
+        target_words = sorted(long_words, key=len, reverse=True)[:2]
+        
+        for word in target_words:
+            # Clean punctuation
+            clean_word = re.sub(r'[^\w]', '', word)
+            if not clean_word: continue
+
+            chunks = []
+            
+            # --- STRATEGY: ENGLISH ---
+            if lang_code == "en":
+                # Returns 'pho-to-syn-the-sis'
+                hyphenated = dic.inserted(clean_word)
+                chunks = hyphenated.split('-')
+            
+            # --- STRATEGY: HINDI / KANNADA ---
+            else:
+                chunks = _get_indic_clusters(clean_word)
+            
+            # Skip if it couldn't be split (it's just 1 chunk)
+            if len(chunks) < 2: continue
+
+            questions.append({
+                "id": qid,
+                "original_word": clean_word,
+                "syllables": chunks,
+                "count": len(chunks)
+            })
+            qid += 1
             
     return questions
 # -------------------------------------------------
