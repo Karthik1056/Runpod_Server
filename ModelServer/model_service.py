@@ -131,7 +131,7 @@ def get_simplified_text(input_text: str):
 # -------------------------------------------------
 # GAME MODE (OPTIONAL)
 # -------------------------------------------------
-_STOPWORDS = {
+STOPWORDS = {
     "the","and","a","an","in","on","at","for","to","of","with",
     "is","are","was","were","be","by","that","this","it","as",
     "from","they","their","has","have","he","she","we","you","i"
