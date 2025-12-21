@@ -278,36 +278,65 @@ def split_sentences(text: str):
     text = re.sub(r"\s+", " ", text).strip()
     return re.split(r'(?<=[.!?])\s+', text)
 
-# -----------------------------
-# PICK IMPORTANT WORD
-# -----------------------------
-def pick_word(sentence: str):
-    words = re.findall(r"[A-Za-z']+", sentence)
 
-    for word in words:
+def tokenize(text: str):
+    return re.findall(r"[A-Za-z']+", text)
+
+
+# -----------------------------
+# SMART WORD PICKER
+# -----------------------------
+def pick_smart_word(sentence, used_words, word_freq):
+    words = tokenize(sentence)
+    lower_words = [w.lower() for w in words]
+
+    for i, word in enumerate(words):
         lw = word.lower()
-        if lw not in STOPWORDS and len(word) >= 4:
+
+        # Rule 1: never blank first word
+        if i == 0:
+            continue
+
+        # Rule 2: skip stopwords
+        if lw in STOPWORDS:
+            continue
+
+        # Rule 3: avoid reuse
+        if lw in used_words:
+            continue
+
+        # Rule 4: skip very short words
+        if len(lw) < 4:
+            continue
+
+        # Rule 5: skip adverbs & connectors
+        if lw.endswith(("ly", "ever")):
+            continue
+
+        # Rule 6: avoid words after articles
+        if i > 0 and lower_words[i - 1] in {"the", "a", "an"}:
+            continue
+
+        # Rule 7: prefer repeated meaningful words
+        if word_freq[lw] >= 1:
             return word
 
     return None
 
-# -----------------------------
-# CREATE BLANK
-# -----------------------------
-def create_blank(sentence: str, word: str):
-    return re.sub(
-        rf"\b{re.escape(word)}\b",
-        "______",
-        sentence,
-        count=1
-    )
 
 # -----------------------------
-# MAIN GAME FUNCTION
+# GAME GENERATION
 # -----------------------------
-def generate_fill_in_the_blanks(lesson_text: str):
-    sentences = split_sentences(lesson_text)
+def generate_fill_in_the_blanks(text: str):
+    sentences = split_sentences(text)
 
+    all_words = []
+    for s in sentences:
+        all_words.extend(tokenize(s))
+
+    word_freq = Counter(w.lower() for w in all_words)
+
+    used_words = set()
     questions = []
     qid = 1
 
@@ -315,17 +344,24 @@ def generate_fill_in_the_blanks(lesson_text: str):
         if len(sentence.split()) < 4:
             continue
 
-        word = pick_word(sentence)
-        if not word:
+        chosen_word = pick_smart_word(sentence, used_words, word_freq)
+        if not chosen_word:
             continue
 
-        blank_sentence = create_blank(sentence, word)
+        used_words.add(chosen_word.lower())
+
+        blank_sentence = re.sub(
+            rf"\b{re.escape(chosen_word)}\b",
+            "______",
+            sentence,
+            count=1
+        )
 
         questions.append({
             "id": qid,
             "original": sentence,
             "fill_blank": blank_sentence,
-            "answer": word
+            "answer": chosen_word
         })
         qid += 1
 
