@@ -170,7 +170,34 @@ def generate_match():
         json.dump(output, f, indent=4, ensure_ascii=False)
 
     return jsonify(output), 200
+
+@app.route("/generate_tf", methods=["POST"])
+def generate_tf():
+    data = request.get_json()
+
+    if not data or "simplified_lines" not in data:
+        return {"status": "error", "message": "Missing 'simplified_lines' list"}, 400
+
+    lines = data["simplified_lines"]
+    lang = data.get("language", "en")
+
+    if not isinstance(lines, list):
+         return {"status": "error", "message": "'simplified_lines' must be a list"}, 400
+
+    # GENERATE T/F
+    tf_questions = model_service.generate_true_false_questions(lines, lang)
+
+    output = {
+        "status": "success",
+        "language": lang,
+        "total_questions": len(tf_questions),
+        "questions": tf_questions
+    }
     
+    with open("saved_tf.json", "w", encoding="utf-8") as f:
+        json.dump(output, f, indent=4, ensure_ascii=False)
+
+    return jsonify(output), 200
 # ---------------------------------------------------------
 # RUN
 # ---------------------------------------------------------
