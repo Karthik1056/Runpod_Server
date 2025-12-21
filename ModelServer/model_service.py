@@ -380,6 +380,7 @@ import torch
 import json
 from transformers import AutoModelForCausalLM, AutoTokenizer ,BitsAndBytesConfig
 from deep_translator import GoogleTranslator
+import random
 
 # -------------------------------------------------
 # CONFIG
@@ -473,6 +474,8 @@ def _simplify_english_logic(text: str) -> str:
 # -------------------------------------------------
 # THE REGULATION PIPELINE
 # -------------------------------------------------
+
+
 def get_simplified_text(input_text: str, target_lang: str = "en"):
     """
     Handles the Translation -> Simplification -> Translation loop
@@ -519,6 +522,117 @@ def get_simplified_text(input_text: str, target_lang: str = "en"):
             final_output.append(sentence) # Fallback to original
 
     return final_output
+
+
+# -------------------------------------------------
+# 1. STOPWORD LISTS (Hardcoded for Speed)
+# -------------------------------------------------
+# Words we should NEVER blank out because they are too easy or grammatical.
+
+STOPWORDS_EN = {
+    "the", "and", "is", "was", "are", "were", "to", "of", "in", "on", "at", "by", 
+    "for", "with", "from", "that", "this", "it", "he", "she", "they", "we", "you", 
+    "his", "her", "their", "has", "have", "had", "not", "but", "or", "as", "an"
+}
+
+STOPWORDS_HN = {
+    "है", "हैं", "था", "थे", "थी", "का", "की", "के", "को", "में", "पे", "पर", 
+    "से", "और", "तो", "भी", "ही", "ने", "कि", "यह", "वह", "मै", "हम", "तुम", 
+    "आप", "वे", "उस", "इस", "क्या", "जो", "नही", "लिए", "साथ", "गया", "कर"
+}
+
+STOPWORDS_KN = {
+    "ಮತ್ತು", "ಈ", "ಆ", "ನಾನು", "ನೀನು", "ಅವನು", "ಅವಳು", "ಅವರು", "ನಾವು", "ಇದು", 
+    "ಅದು", "ಯಾಕೆ", "ಏನು", "ಹೇಗೆ", "ಯಾರು", "ಇದೆ", "ಆಗಿದೆ", "ಎಂದು", "ಒಂದು", 
+    "ಬಗ್ಗೆ", "ಜೊತೆ", "ಇಲ್ಲ", "ಅಲ್ಲ", "ಮಾತ್ರ", "ಆದರೆ", "ನನ್ನ", "ನಿನ್ನ", "ಅವನ", 
+    "ಗಾಗಿ", "ಇಂದ", "ಅಲ್ಲಿ", "ಇಲ್ಲಿ", "ಹಾಗೂ"
+}
+
+# -------------------------------------------------
+# 2. PURE PYTHON LOGIC
+# -------------------------------------------------
+
+def _get_tokens(text: str, lang: str):
+    """
+    Splits text into words based on language script.
+    """
+    # Remove punctuation
+    clean_text = re.sub(r'[.!?,;|"\'\(\)\-]', '', text)
+    
+    # Split by whitespace
+    tokens = clean_text.split()
+    return tokens
+
+def _is_valid_candidate(word: str, lang: str):
+    """
+    Decides if a word is good enough to be a blank.
+    """
+    w_lower = word.lower().strip()
+    
+    # Rule 1: Length check (Indic languages need longer thresholds)
+    min_len = 3 if lang == "en" else 2
+    if len(w_lower) < min_len:
+        return False
+        
+    # Rule 2: Stopword check
+    if lang == "en" and w_lower in STOPWORDS_EN: return False
+    if lang == "hn" and w_lower in STOPWORDS_HN: return False
+    if lang == "kn" and w_lower in STOPWORDS_KN: return False
+    
+    return True
+
+def generate_fill_in_the_blanks_python(simplified_lines: list, lang: str = "en"):
+    """
+    Generates FITB questions using only Python heuristics.
+    Strategy: Pick the Longest Valid Word.
+    """
+    questions = []
+    qid = 1
+    
+    for line in simplified_lines:
+        # Clean line
+        original_line = line.strip()
+        if not original_line: continue
+        
+        tokens = _get_tokens(original_line, lang)
+        candidates = []
+
+        # Find valid words
+        for word in tokens:
+            if _is_valid_candidate(word, lang):
+                candidates.append(word)
+        
+        if not candidates:
+            continue
+
+        # STRATEGY: Sort by length (Longest words are usually Nouns/Verbs)
+        # We pick the longest word to be the "Blank"
+        candidates.sort(key=len, reverse=True)
+        chosen_word = candidates[0]
+        
+        # Create the blank sentence
+        # We use simple string replace, but we try to match the specific instance
+        # to preserve punctuation in the original line.
+        
+        # Regex to replace ONLY that specific word instance
+        # escape() ensures special chars don't break regex
+        try:
+            # Simple replacement
+            blank_sentence = original_line.replace(chosen_word, "______", 1)
+            
+            # Add to list
+            questions.append({
+                "id": qid,
+                "original": original_line,
+                "fill_blank": blank_sentence,
+                "answer": chosen_word
+            })
+            qid += 1
+        except Exception as e:
+            print(f"Error processing line: {line} -> {e}")
+            continue
+
+    return questions
 
 # -------------------------------------------------
 # FILL BLANKS (Unchanged - uses English logic)
