@@ -539,88 +539,97 @@ def generate_jumbled_sentences(simplified_lines: list):
         qid += 1
             
     return questions
-  # Ensure you installed this
 
-# -------------------------------------------------
-# SYLLABLE SPLITTER (DECODING GAME)
-# -------------------------------------------------
-
-def _get_indic_clusters(word: str):
+def generate_missing_letters(simplified_lines: list, lang_code: str = "en"):
     """
-    Splits Indian words into syllables by respecting Unicode categories.
-    It attaches Matras (Mc, Mn) and Viramas to the previous consonant.
+    Scans sentences, picks difficult words, and hides their vowels.
     """
-    clusters = []
-    current_chunk = ""
-    
-    for char in word:
-        # Get the Unicode category of the character
-        # 'L' = Letter (Consonants/Vowels), 'M' = Mark (Matras), 'N' = Number
-        category = unicodedata.category(char)
-        
-        # Logic: If it is a Mark (Matra/Nukta/Virama), attach to previous chunk.
-        # category.startswith('M') covers:
-        # - Mc (Spacing Mark - e.g., AA matra)
-        # - Mn (Nonspacing Mark - e.g., E matra, Anusvara)
-        if category.startswith('M'):
-            if current_chunk:
-                current_chunk += char
-            else:
-                # Edge case: Word starts with a broken matra (shouldn't happen)
-                current_chunk = char
-        else:
-            # It's a new Base Letter (Consonant or Independent Vowel)
-            if current_chunk:
-                clusters.append(current_chunk)
-            current_chunk = char
-            
-    if current_chunk:
-        clusters.append(current_chunk)
-        
-    return clusters
-
-def generate_syllable_splitter(word_list: list, lang_code: str = "en"):
     questions = []
     qid = 1
     
-    dic = pyphen.Pyphen(lang='en') if lang_code == "en" else None
+    # Vowels/Matras for different languages
+    # English: Standard vowels
+    # Hindi/Kannada: Matras (vowel signs) often confuse dyslexic readers
+    vowels_map = {
+        "en": "aeiouAEIOU",
+        "hn": "अआइईउऊएऐओऔािीुूृेैोौ",  # Includes Vowels + Matras
+        "kn": "ಅಆಇಈಉಊಋಎಏಐಒಓಔಾಿೀುೂೃೆೇೈೊೋೌ" # Includes Vowels + Matras
+    }
+    
+    # Default to English if lang not found
+    target_chars = vowels_map.get(lang_code, vowels_map["en"])
 
-    for word in word_list:
-        # --- FIX: DO NOT USE REGEX TO REMOVE PUNCTUATION ---
-        # Regex \w strips Matras. Just use strip() to remove spaces.
-        clean_word = word.strip()
+    for line in simplified_lines:
+        # Split line into words
+        words = line.split()
         
-        # Remove only actual punctuation symbols if needed, but keep Matras
-        # We allow letters (L), Marks (M), and Numbers (N)
-        filtered_word = "".join(
-            c for c in clean_word 
-            if unicodedata.category(c).startswith(('L', 'M', 'N'))
-        )
+        # Filter: Only pick words longer than 4 characters
+        long_words = [w for w in words if len(w) > 4]
         
-        if not filtered_word: continue
+        if not long_words: 
+            continue
+        
+        # Pick the longest word in the sentence (usually the keyword)
+        target_word = max(long_words, key=len)
+        
+        # Clean punctuation from the target word
+        clean_word = "".join(c for c in target_word if c.isalnum() or c in target_chars)
+        
+        if len(clean_word) < 4: continue
 
-        chunks = []
+        # Find indices of characters that are in our target list (vowels)
+        indices = [i for i, char in enumerate(clean_word) if char in target_chars]
         
-        if lang_code == "en":
-            try:
-                hyphenated = dic.inserted(filtered_word)
-                chunks = hyphenated.split('-')
-            except:
-                chunks = [filtered_word]
-        else:
-            # Use the new robust Indic splitter
-            chunks = _get_indic_clusters(filtered_word)
+        # Fallback: If no vowels found (rare), pick random middle characters
+        if not indices:
+            indices = list(range(1, len(clean_word)-1))
+            
+        if not indices: continue
+
+        # Hide 1 or 2 characters max
+        num_to_hide = 1 if len(clean_word) < 7 else 2
+        to_hide_indices = random.sample(indices, k=min(len(indices), num_to_hide))
+        to_hide_indices.sort() # Keep order
+        
+        # Construct the masked word
+        temp_word_list = list(clean_word)
+        missing_chars = []
+        
+        for idx in to_hide_indices:
+            missing_chars.append(temp_word_list[idx])
+            temp_word_list[idx] = "_"
+            
+        masked_word = "".join(temp_word_list)
         
         questions.append({
             "id": qid,
-            "original_word": filtered_word,
-            "syllables": chunks,
-            "count": len(chunks)
+            "original_sentence": line, # Context helps dyslexic readers
+            "target_word": clean_word,
+            "masked_word": masked_word,
+            "missing_chars": missing_chars,
+            "options": _generate_options(missing_chars, target_chars) # Generate confusing options
         })
         qid += 1
-            
+        
     return questions
-# -------------------------------------------------
-# FILL BLANKS (Unchanged - uses English logic)
-# -------------------------------------------------
-# (Paste your existing fill_blanks logic here)
+
+def _generate_options(correct_chars: list, all_vowels: str):
+    """
+    Generates 3 wrong options that look similar to the correct answer.
+    """
+    options = []
+    # Option 1: The Correct Answer
+    options.append(correct_chars)
+    
+    # Generate 3 Distractors
+    for _ in range(3):
+        distractor = []
+        for _ in correct_chars:
+            # Pick a random vowel that isn't the correct one (if possible)
+            choice = random.choice(list(all_vowels))
+            distractor.append(choice)
+        options.append(distractor)
+        
+    random.shuffle(options)
+    return options
+
