@@ -386,7 +386,7 @@ from deep_translator import GoogleTranslator
 # -------------------------------------------------
 # We use the 7B model for logic, but since it's English-only mode, 
 # you could even downgrade to 3B to save speed if 7B is too slow.
-MODEL_NAME = "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4" # Or your 3B model
+MODEL_NAME = "Qwen/Qwen2.5-7B-Instruct-AWQ" # Or your 3B model
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 model = None
