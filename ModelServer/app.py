@@ -249,9 +249,29 @@ def generate_syllables():
         json.dump(output, f, indent=4, ensure_ascii=False)
 
     return jsonify(output), 200
-# ---------------------------------------------------------
-# RUN
-# ---------------------------------------------------------
+
+
+@app.route("/generate_missing_letters", methods=["POST"])
+def generate_missing_letters():
+    data = request.get_json()
+    
+    lines = data.get("simplified_lines", [])
+    lang = data.get("language", "en")
+    
+    if not isinstance(lines, list):
+         return {"status": "error", "message": "'simplified_lines' must be a list"}, 400
+    
+    questions = model_service.generate_missing_letters(lines, lang)
+    
+    output = {
+        "status": "success",
+        "language": lang,
+        "total_questions": len(questions),
+        "questions": questions
+    }
+    
+    return jsonify(output), 200
+    
 if __name__ == "__main__":
     print("[app] Server running at http://127.0.0.1:5000")
     app.run(host="0.0.0.0", port=5000)
