@@ -547,31 +547,29 @@ def generate_jumbled_sentences(simplified_lines: list):
 
 def _get_indic_clusters(word: str):
     """
-    Splits Indian words (Hindi/Kannada) into readable chunks (Graphemes).
-    It ensures Matras (vowel signs) stay attached to their Consonants.
+    Splits Indian words into syllables by respecting Unicode categories.
+    It attaches Matras (Mc, Mn) and Viramas to the previous consonant.
     """
     clusters = []
     current_chunk = ""
     
-    # Common Unicode ranges for Indic Matras/Signs (devanagari & kannada)
-    # This logic checks: "Is this char a modifier?" If yes, glue to previous.
     for char in word:
-        # Check if char is a Base Letter or a Modifier
-        # Modifiers usually fall in specific unicode offsets relative to the block start
-        # Simple heuristic: If it's a "Mark" or "Sign", attach it.
+        # Get the Unicode category of the character
+        # 'L' = Letter (Consonants/Vowels), 'M' = Mark (Matras), 'N' = Number
+        category = unicodedata.category(char)
         
-        is_modifier = False
-        # Devanagari (Hindi) Modifiers: 093A-0963
-        if '\u093e' <= char <= '\u0963' or '\u0900' <= char <= '\u0903' or char == '\u094d': 
-            is_modifier = True
-        
-        # Kannada Modifiers: 0CBE-0CE3
-        if '\u0cbe' <= char <= '\u0ce3' or '\u0c82' <= char <= '\u0c83' or char == '\u0ccd':
-            is_modifier = True
-            
-        if is_modifier and current_chunk:
-            current_chunk += char
+        # Logic: If it is a Mark (Matra/Nukta/Virama), attach to previous chunk.
+        # category.startswith('M') covers:
+        # - Mc (Spacing Mark - e.g., AA matra)
+        # - Mn (Nonspacing Mark - e.g., E matra, Anusvara)
+        if category.startswith('M'):
+            if current_chunk:
+                current_chunk += char
+            else:
+                # Edge case: Word starts with a broken matra (shouldn't happen)
+                current_chunk = char
         else:
+            # It's a new Base Letter (Consonant or Independent Vowel)
             if current_chunk:
                 clusters.append(current_chunk)
             current_chunk = char
@@ -581,53 +579,45 @@ def _get_indic_clusters(word: str):
         
     return clusters
 
-def generate_syllable_splitter(simplified_lines: list, lang_code: str = "en"):
-    """
-    Breaks long words into clickable syllables.
-    """
+def generate_syllable_splitter(word_list: list, lang_code: str = "en"):
     questions = []
     qid = 1
     
-    # Setup English Hyphenator
     dic = pyphen.Pyphen(lang='en') if lang_code == "en" else None
 
-    for line in simplified_lines:
-        # Pick the longest/hardest word in the sentence to split
-        words = line.split()
-        long_words = [w for w in words if len(w) > 4] # Ignore short words like "is", "the"
+    for word in word_list:
+        # --- FIX: DO NOT USE REGEX TO REMOVE PUNCTUATION ---
+        # Regex \w strips Matras. Just use strip() to remove spaces.
+        clean_word = word.strip()
         
-        if not long_words: continue
+        # Remove only actual punctuation symbols if needed, but keep Matras
+        # We allow letters (L), Marks (M), and Numbers (N)
+        filtered_word = "".join(
+            c for c in clean_word 
+            if unicodedata.category(c).startswith(('L', 'M', 'N'))
+        )
         
-        # Process up to 2 words per line
-        target_words = sorted(long_words, key=len, reverse=True)[:2]
-        
-        for word in target_words:
-            # Clean punctuation
-            clean_word = re.sub(r'[^\w]', '', word)
-            if not clean_word: continue
+        if not filtered_word: continue
 
-            chunks = []
-            
-            # --- STRATEGY: ENGLISH ---
-            if lang_code == "en":
-                # Returns 'pho-to-syn-the-sis'
-                hyphenated = dic.inserted(clean_word)
+        chunks = []
+        
+        if lang_code == "en":
+            try:
+                hyphenated = dic.inserted(filtered_word)
                 chunks = hyphenated.split('-')
-            
-            # --- STRATEGY: HINDI / KANNADA ---
-            else:
-                chunks = _get_indic_clusters(clean_word)
-            
-            # Skip if it couldn't be split (it's just 1 chunk)
-            if len(chunks) < 2: continue
-
-            questions.append({
-                "id": qid,
-                "original_word": clean_word,
-                "syllables": chunks,
-                "count": len(chunks)
-            })
-            qid += 1
+            except:
+                chunks = [filtered_word]
+        else:
+            # Use the new robust Indic splitter
+            chunks = _get_indic_clusters(filtered_word)
+        
+        questions.append({
+            "id": qid,
+            "original_word": filtered_word,
+            "syllables": chunks,
+            "count": len(chunks)
+        })
+        qid += 1
             
     return questions
 # -------------------------------------------------
