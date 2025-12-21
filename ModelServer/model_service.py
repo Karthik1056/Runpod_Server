@@ -635,6 +635,87 @@ def generate_fill_in_the_blanks_python(simplified_lines: list, lang: str = "en")
     return questions
 
 # -------------------------------------------------
+# MCQ GENERATION (MULTI-LANGUAGE)
+# -------------------------------------------------
+def generate_mcq_questions(simplified_lines: list, lang_code: str):
+    """
+    Generates MCQs with 1 Correct Answer and 3 Smart Distractors.
+    """
+    load_qwen_model()
+    questions = []
+    qid = 1
+    
+    # Map code to full language name for the prompt
+    lang_map = {"en": "English", "hn": "Hindi", "kn": "Kannada"}
+    lang_name = lang_map.get(lang_code, "English")
+    
+    print(f"[MCQ] Generating questions for {len(simplified_lines)} lines in {lang_name}...")
+
+    for sentence in simplified_lines:
+        # Skip short/empty lines
+        if len(sentence.split()) < 3: continue
+        
+        # Strict Prompt: We ask the model to act as a Teacher
+        messages = [
+            {
+                "role": "system", 
+                "content": "You are a strict JSON quiz generator."
+            },
+            {
+                "role": "user", 
+                "content": (
+                    f"Task: Create a Multiple Choice Question (MCQ) from this {lang_name} sentence.\n"
+                    "1. Pick ONE important word as the Correct Answer.\n"
+                    "2. Create 3 plausible WRONG answers (Distractors) in {lang_name}.\n"
+                    "3. Return strict JSON.\n\n"
+                    f"Input Sentence: \"{sentence}\"\n"
+                    "Output Format:\n"
+                    "{\n"
+                    "  \"question\": \"Question text here?\",\n"
+                    "  \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n"
+                    "  \"answer\": \"Correct Option\"\n"
+                    "}\n"
+                    "Output:"
+                )
+            }
+        ]
+        
+        prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = tokenizer(prompt, return_tensors="pt").to(DEVICE)
+        
+        with torch.no_grad():
+            output = model.generate(
+                **inputs, 
+                max_new_tokens=150, 
+                do_sample=False, 
+                temperature=0.01  # Precision mode
+            )
+            
+        decoded = tokenizer.decode(output[0][inputs["input_ids"].shape[-1]:], skip_special_tokens=True)
+        cleaned_json = _extract_json_from_text(decoded)
+        
+        try:
+            parsed = json.loads(cleaned_json)
+            
+            # Validation: Ensure we have exactly 4 options and an answer
+            if "options" in parsed and len(parsed["options"]) == 4 and "answer" in parsed:
+                questions.append({
+                    "id": qid,
+                    "original_sentence": sentence,
+                    "question": parsed["question"],
+                    "options": parsed["options"],
+                    "correct_answer": parsed["answer"]
+                })
+                qid += 1
+            else:
+                print(f"[Skip] Invalid MCQ format generated for: {sentence[:10]}...")
+                
+        except Exception as e:
+            print(f"[Skip] JSON Error: {e}")
+            continue
+            
+    return questions
+# -------------------------------------------------
 # FILL BLANKS (Unchanged - uses English logic)
 # -------------------------------------------------
 # (Paste your existing fill_blanks logic here)
